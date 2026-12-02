@@ -24,7 +24,19 @@
     <string name="menu_refresh">Refresh</string>
     <string name="menu_vpn_settings">Always-on VPN settings</string>
     <string name="menu_location">Allow location sharing</string>
+    <string name="menu_check_updates">Check for updates</string>
     <string name="menu_about">About Temperance</string>
+
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_available_title">Update available</string>
+    <string name="update_available_message">Temperance %1$s is available (you have %2$s).</string>
+    <string name="update_now">Update now</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading Temperance %1$s…</string>
+    <string name="update_up_to_date">You\'re up to date (Temperance %1$s).</string>
+    <string name="update_check_failed">Cannot check for updates: %1$s</string>
+    <string name="update_install_failed">Cannot install update: %1$s</string>
+    <string name="update_permission_needed">Allow Temperance to install apps from this source, then tap Update now again.</string>
 
     <string name="time_title">Ask for more time</string>
     <string name="time_message_hint">Why do you need more time?</string>

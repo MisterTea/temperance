@@ -5,5 +5,6 @@
     <item android:id="@+id/menu_wifi" android:title="@string/wifi_sign_in" android:showAsAction="never" />
     <item android:id="@+id/menu_vpn_settings" android:title="@string/menu_vpn_settings" android:showAsAction="never" />
     <item android:id="@+id/menu_location" android:title="@string/menu_location" android:showAsAction="never" />
+    <item android:id="@+id/menu_check_updates" android:title="@string/menu_check_updates" android:showAsAction="never" />
     <item android:id="@+id/menu_about" android:title="@string/menu_about" android:showAsAction="never" />
 </menu>

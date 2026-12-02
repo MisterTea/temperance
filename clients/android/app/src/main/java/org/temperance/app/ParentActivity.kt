@@ -31,10 +31,17 @@ class ParentActivity : Activity() {
         private set
     var dialog: AlertDialog? = null
         private set
+    private val updateUi by lazy { UpdateUi(this, { app.updater }, { dialog = it }, REQUEST_UPDATE_PERMISSION, REQUEST_UPDATE_INSTALL) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (app.paired) showDashboard() else showPairing()
+        updateUi.check(manual = false, startup = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateUi.check(manual = false)
     }
 
     private fun showPairing() {
@@ -116,6 +123,7 @@ class ParentActivity : Activity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.menu_reload -> { app.closeRemote(); showDashboard() }
+            R.id.menu_check_updates -> updateUi.check(manual = true)
             R.id.menu_unpair -> dialog = AlertDialog.Builder(this)
                 .setTitle(R.string.menu_unpair)
                 .setMessage(R.string.unpair_confirm)
@@ -135,6 +143,7 @@ class ParentActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (updateUi.handleActivityResult(requestCode)) return
         val link = data?.getStringExtra(ScanActivity.EXTRA_LINK)
         if (requestCode != REQUEST_SCAN || resultCode != RESULT_OK || link == null) return
         findViewById<EditText?>(R.id.link)?.apply {
@@ -155,5 +164,7 @@ class ParentActivity : Activity() {
 
     companion object {
         const val REQUEST_SCAN = 10
+        const val REQUEST_UPDATE_PERMISSION = 11
+        const val REQUEST_UPDATE_INSTALL = 12
     }
 }

@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     /** The dialog currently on screen, if any. */
     var dialog: AlertDialog? = null
         private set
+    private val updateUi by lazy { UpdateUi(this, { app.updater }, { dialog = it }, REQUEST_UPDATE_PERMISSION, REQUEST_UPDATE_INSTALL) }
 
     /** An admin's phone never asks for the VPN; an enrolled client device never leaves client mode. */
     private fun parentMode() = !app.enrolled && (app.paired || app.mode == "parent")
@@ -92,6 +93,7 @@ class MainActivity : Activity() {
         vpnDenied = savedInstanceState?.getBoolean("vpnDenied") ?: false
         show()
         if (app.enrolled && app.vpnPermission() && !app.emergencyDisabled) startVpn()
+        if (!isFinishing) updateUi.check(manual = false, startup = true)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -184,6 +186,7 @@ class MainActivity : Activity() {
     private fun bindStatus() {
         findViewById<Button>(R.id.emergency_vpn_settings).setOnClickListener { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
         findViewById<Button>(R.id.emergency_unlock).setOnClickListener { emergencyUnlockDialog() }
+        findViewById<Button>(R.id.check_updates).setOnClickListener { updateUi.check(manual = true) }
         findViewById<Button>(R.id.resume_vpn).setOnClickListener {
             if (!app.vpnPermission()) requestVpn() else run { app.resumeProtection(); startVpn() }
         }
@@ -274,6 +277,7 @@ class MainActivity : Activity() {
             R.id.menu_wifi -> openWifi()
             R.id.menu_vpn_settings -> startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
             R.id.menu_location -> { app.askedLocation = true; requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_LOCATION) }
+            R.id.menu_check_updates -> updateUi.check(manual = true)
             R.id.menu_about -> about()
             else -> return super.onOptionsItemSelected(item)
         }
@@ -327,12 +331,14 @@ class MainActivity : Activity() {
         dialog = AlertDialog.Builder(this)
             .setTitle(R.string.menu_about)
             .setMessage(getString(R.string.about_text, version, coreVersion(), server))
+            .setNeutralButton(R.string.menu_check_updates) { _, _ -> updateUi.check(manual = true) }
             .setPositiveButton(R.string.close, null)
             .show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (updateUi.handleActivityResult(requestCode)) return
         if (requestCode == REQUEST_SCAN) {
             val link = data?.getStringExtra(ScanActivity.EXTRA_LINK)
             if (resultCode == RESULT_OK && link != null && shown == Screen.SETUP) {
@@ -353,7 +359,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onResume() { super.onResume(); handler.post(tick) }
+    override fun onResume() { super.onResume(); handler.post(tick); updateUi.check(manual = false) }
     override fun onPause() { handler.removeCallbacks(tick); super.onPause() }
 
     companion object {
@@ -361,5 +367,7 @@ class MainActivity : Activity() {
         const val REQUEST_LOCATION = 2
         const val REQUEST_NOTIFICATIONS = 3
         const val REQUEST_SCAN = 4
+        const val REQUEST_UPDATE_PERMISSION = 5
+        const val REQUEST_UPDATE_INSTALL = 6
     }
 }

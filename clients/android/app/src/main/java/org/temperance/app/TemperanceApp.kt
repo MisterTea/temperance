@@ -115,6 +115,10 @@ open class TemperanceApp : Application() {
     protected open fun createBackend(): Backend = GoBackend(this)
     protected open fun createVault() = Vault(this)
     protected open fun createParentVault() = Sealed(this, "parent_vault")
+    protected open fun createUpdater(): AppUpdater = AppUpdater(this)
+
+    /** Checks GitHub Releases for newer signed APKs and launches in-app updates. */
+    lateinit var updater: AppUpdater
 
     /** An admin's phone: the pairing (its key and the gateway's pinned key) and the running session. */
     lateinit var parentVault: Sealed
@@ -142,7 +146,8 @@ open class TemperanceApp : Application() {
     fun unpair() { closeRemote(); parentVault.clear() }
 
     override fun onCreate() {
-        super.onCreate(); vault = createVault(); parentVault = createParentVault(); backend = createBackend()
+        super.onCreate(); vault = createVault(); parentVault = createParentVault(); backend = createBackend(); updater = createUpdater()
+        updater.cleanup()
         GoBackend.setAlwaysOnCallback { startForegroundService(Intent(this, SessionService::class.java)) }
         vault.load()?.state?.let { child = childStatus(it, now()) }
     }

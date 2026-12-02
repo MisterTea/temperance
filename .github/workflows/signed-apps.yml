@@ -60,14 +60,17 @@ jobs:
           jarsigner -verify clients/android/app/build/outputs/bundle/release/app-release.aab
       - name: Candidate checksums and source manifest
         run: |
-          sha256sum clients/android/app/build/outputs/apk/release/*.apk clients/android/app/build/outputs/bundle/release/*.aab > android-SHA256SUMS
-          node scripts/candidate-manifest.mjs android clients/android/app/build/outputs/apk/release/*.apk clients/android/app/build/outputs/bundle/release/*.aab
+          mkdir -p dist-android
+          cp clients/android/app/build/outputs/apk/release/app-release.apk "dist-android/temperance-${TEMPERANCE_VERSION}-android.apk"
+          cp clients/android/app/build/outputs/bundle/release/app-release.aab "dist-android/temperance-${TEMPERANCE_VERSION}-android.aab"
+          sha256sum dist-android/*.apk dist-android/*.aab > android-SHA256SUMS
+          node scripts/candidate-manifest.mjs android dist-android/*.apk dist-android/*.aab
       - uses: actions/upload-artifact@v4
         with:
           name: signed-android-${{ inputs.tag }}
           path: |
-            clients/android/app/build/outputs/apk/release/*.apk
-            clients/android/app/build/outputs/bundle/release/*.aab
+            dist-android/*.apk
+            dist-android/*.aab
             android-SHA256SUMS
             android-candidate.json
           retention-days: 30
