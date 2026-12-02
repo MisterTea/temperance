@@ -256,7 +256,11 @@ impl Policy {
             "youtube.googleapis.com",
             "www.youtube-nocookie.com",
         ];
-        (p.youtube_restricted && YOUTUBE.contains(&host)).then_some("restrict.youtube.com")
+        // Use restrictmoderate.youtube.com (216.239.38.119) rather than
+        // restrict.youtube.com (216.239.38.120), which shares the exact same VIP as
+        // forcesafesearch.google.com and causes YouTube limits to drop Google Search
+        // (and Google Search traffic to accrue against YouTube limits).
+        (p.youtube_restricted && YOUTUBE.contains(&host)).then_some("restrictmoderate.youtube.com")
     }
 
     fn profile_of(&self, c: &Client) -> Option<&Profile> {
@@ -429,7 +433,11 @@ mod tests {
         );
         assert_eq!(
             p.dns_override(peer, "m.youtube.com"),
-            Some("restrict.youtube.com")
+            Some("restrictmoderate.youtube.com")
+        );
+        assert_ne!(
+            p.dns_override(peer, "www.google.com"),
+            p.dns_override(peer, "www.youtube.com")
         );
         assert_eq!(p.dns_override(peer, "example.com"), None);
         assert_eq!(policy(json!({})).dns_override(peer, "www.google.com"), None);
