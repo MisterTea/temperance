@@ -4,8 +4,9 @@ WORKDIR /src
 COPY core/ core/
 COPY specs/ specs/
 COPY systest/ systest/
-RUN cd systest && cargo test --release --locked --no-run \
-  && cp "$(ls target/release/deps/system-* | grep -v '\.d$')" /systest
+RUN cd systest && cargo test --release --locked --test system --no-run \
+  && bin=$(find target/release -type f -perm -111 -name 'system-*' ! -name '*.d' | head -n 1) \
+  && test -n "$bin" && cp "$bin" /systest
 
 FROM debian:12-slim
 RUN apt-get update \

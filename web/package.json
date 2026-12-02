@@ -48,7 +48,8 @@
     "wrangler": "^4.80.0"
   },
   "overrides": {
-    "glob": "10.5.0"
+    "glob": "10.5.0",
+    "ws": "^8.23.1"
   },
   "engines": {
     "node": ">=24"
