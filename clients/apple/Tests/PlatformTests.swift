@@ -40,6 +40,9 @@ final class IdentityTests: XCTestCase {
         second.state?.version = 9
         try vault.save(second)
         XCTAssertEqual(try vault.load()?.state?.version, 9)
+        // Exercise default initializers for Vault and ParentVault
+        XCTAssertEqual(Vault().service, "org.temperance.identity")
+        XCTAssertEqual(ParentVault().service, "org.temperance.identity")
     }
 }
 
@@ -104,5 +107,67 @@ final class IdentityTests: XCTestCase {
         await client.askForTime(minutes: 15, message: "")
         XCTAssertTrue(client.child!.pendingRequest)
         render(client)
+    }
+
+    func testRendersEmergencyDisabledHealthAlertsAndBackButton() async throws {
+        let service = FakeService(), store = MemoryStore()
+        let vpn = FakeVPN()
+        let client = Client(send: { try await service.send($0) }, store: store, vpn: vpn, notifier: FakeNotifier(), location: FakeLocation())
+        // Sign-in with busy indicator and back button
+        client.busy = true
+        XCTAssertNotNil(ImageRenderer(content: ContentView(client: client, back: {}).frame(width: 640, height: 1000)).nsImage)
+        client.busy = false
+
+        await client.enroll(home: FakeService.home, username: "alex", password: "correct horse", name: "Mac")
+        await client.install()
+        // Populate health issues (including tunnel_down), alerts, emergencyDisabled, and nextChange
+        client.health = [
+            Diagnostic(code: "tunnel_down", severity: .error, message: "VPN is off", action: "Turn on the VPN")
+        ]
+        client.alerts = ["15 minutes left today"]
+        client.status = "Needs attention"
+        client.emergencyDisabled = true
+        client.child = ChildStatus(
+            headline: "Protected",
+            detail: "Rules apply",
+            allowed: true,
+            usedMinutes: 10,
+            remainingMinutes: nil,
+            nextChange: "Bedtime at 9:00 PM",
+            pendingRequest: false,
+            canRequestTime: true
+        )
+        render(client)
+    }
+
+    func testSimulatedAndSystemVPNControls() async throws {
+        UserDefaults.standard.set(true, forKey: "SimulatedVPN")
+        UserDefaults.standard.removeObject(forKey: "simulatedVPNInstalled")
+        defer {
+            UserDefaults.standard.removeObject(forKey: "SimulatedVPN")
+            UserDefaults.standard.removeObject(forKey: "simulatedVPNInstalled")
+        }
+        let sim = systemVPN()
+        let before = await sim.status()
+        XCTAssertNil(before)
+        try await sim.install(endpoint: "192.0.2.1:51820")
+        let up = await sim.status()
+        XCTAssertEqual(up?.enabled, true)
+        XCTAssertEqual(up?.connected, true)
+        try await sim.disable()
+        let after = await sim.status()
+        XCTAssertNil(after)
+
+        UserDefaults.standard.set(false, forKey: "SimulatedVPN")
+        let sys = systemVPN()
+        let sysStatus = await sys.status()
+        XCTAssertNil(sysStatus)
+        try? await sys.disable()
+        do {
+            try await sys.install(endpoint: "192.0.2.1:51820")
+            XCTFail("Expected missing VPN extension error")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("no VPN extension"))
+        }
     }
 }

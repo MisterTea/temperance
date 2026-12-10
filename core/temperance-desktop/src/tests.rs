@@ -63,6 +63,7 @@ struct FakeTunnel {
     age: Shared<Option<u64>>,
     downs: Shared<u32>,
     fail: bool,
+    fail_down: Shared<bool>,
 }
 impl FakeTunnel {
     fn is(&self) -> bool {
@@ -83,6 +84,9 @@ impl TunnelControl for FakeTunnel {
     }
     fn down(&self, config: &Path) -> Result<(), String> {
         assert!(config.ends_with("temperance.conf"));
+        if *self.fail_down.lock().unwrap() {
+            return Err("WireGuard: stop denied".into());
+        }
         *self.downs.lock().unwrap() += 1;
         *self.up.lock().unwrap() = false;
         Ok(())
@@ -1144,4 +1148,177 @@ fn emergency_unlock_is_offline_persistent_and_does_not_reconnect_in_background()
     reloaded.connect().unwrap();
     assert!(tunnel.is());
     assert!(!child(&reloaded).emergency_disabled);
+}
+
+#[test]
+fn emergency_unlock_and_background_refresh_handle_tunnel_down_failure_and_action() {
+    let (mut app, _fake, tunnel, _dir) = enrolled();
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../temperance-core/tests/fixtures/emergency.json"
+    ))
+    .unwrap();
+    app.identity
+        .as_mut()
+        .unwrap()
+        .state
+        .as_mut()
+        .unwrap()
+        .emergency_unlock = Some(fixture["verifier"].as_str().unwrap().into());
+
+    // When tunnel.down() fails during emergency_unlock, identity rolls back.
+    *tunnel.fail_down.lock().unwrap() = true;
+    let err = app
+        .emergency_unlock(fixture["password"].as_str().unwrap().into())
+        .unwrap_err();
+    assert!(err.contains("stop denied"));
+    assert!(!app.identity.as_ref().unwrap().emergency_disabled);
+
+    // When tunnel.down() succeeds via Action::EmergencyUnlock, status reflects admin disable.
+    *tunnel.fail_down.lock().unwrap() = false;
+    app.act(Action::EmergencyUnlock {
+        password: fixture["password"].as_str().unwrap().into(),
+    });
+    assert!(app.status.contains("VPN turned off by an admin"));
+    assert!(!tunnel.is());
+
+    // If tunnel is unexpectedly still up during background_refresh and down() fails, error is surfaced.
+    *tunnel.up.lock().unwrap() = true;
+    *tunnel.fail_down.lock().unwrap() = true;
+    app.background_refresh();
+    assert!(app.connected);
+    assert!(app.status.contains("stop denied"));
+}
+
+#[test]
+fn child_status_error_fallback_settled_disconnected_and_portal_already_up() {
+    let (mut app, fake, tunnel, _dir) = enrolled();
+    // Corrupt timezone so core::child_status returns Err -> fallback child view.
+    app.identity
+        .as_mut()
+        .unwrap()
+        .state
+        .as_mut()
+        .unwrap()
+        .policy
+        .timezone = Some("Not/A_Zone".into());
+    let c = child(&app);
+    assert_eq!(c.headline, "Status unavailable");
+    assert!(!c.detail.is_empty());
+
+    // Disconnected settled status after refresh when tunnel is down.
+    app.identity
+        .as_mut()
+        .unwrap()
+        .state
+        .as_mut()
+        .unwrap()
+        .policy
+        .timezone = Some("UTC".into());
+    app.connected = false;
+    *tunnel.up.lock().unwrap() = false;
+    fake.ok(3);
+    app.act(Action::Refresh);
+    assert!(app.status.contains("Start protection"));
+
+    // check_portal when tunnel is already up takes the Ok(()) fast path.
+    *tunnel.up.lock().unwrap() = true;
+    app.portal_until = Some(1); // expired
+    app.check_portal().unwrap();
+    assert!(app.portal_until.is_none());
+}
+
+#[test]
+fn shell_tick_reports_portal_restore_error_and_open_dashboard_error() {
+    use crate::shell::{builder, tick};
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+    use tauri::WebviewWindowBuilder;
+
+    // tick() surfaces check_portal() errors onto app.status
+    let dir = tempfile::tempdir().unwrap();
+    let tunnel = FakeTunnel {
+        fail: true,
+        ..FakeTunnel::default()
+    };
+    let mut desktop = App::new(dir.path().join("data"), Fake::default(), tunnel).unwrap();
+    desktop.portal_until = Some(1); // expired -> tries tunnel.up() -> fails
+    tick(&mut desktop, 1);
+    assert!(desktop.status.contains("denied"));
+
+    // open_dashboard error inside shell::act when dashboard URL is invalid
+    struct BadRemote;
+    impl crate::app::Remote for BadRemote {
+        fn url(&self) -> String {
+            "not a valid url".into()
+        }
+        fn stop(&self) {}
+    }
+    let dir2 = tempfile::tempdir().unwrap();
+    let mut desktop2 = App::new(
+        dir2.path().join("data"),
+        Box::new(Fake::default()) as Box<dyn Transport + Send>,
+        Box::new(FakeTunnel::default()) as Box<dyn TunnelControl + Send>,
+    )
+    .unwrap();
+    desktop2.parent_mode = crate::app::ParentMode {
+        pair: Box::new(|_, _| Ok("paired".into())),
+        start: Box::new(|_| Ok(Box::new(BadRemote))),
+    };
+    desktop2.parent = Some("paired".into());
+    let app = builder(mock_builder(), desktop2)
+        .enable_macos_default_menu(false)
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let main = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let view = tauri::test::get_ipc_response(
+        &main,
+        tauri::webview::InvokeRequest {
+            cmd: "act".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: if cfg!(windows) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
+            body: tauri::ipc::InvokeBody::Json(
+                serde_json::json!({"action": {"action": "open_dashboard"}}),
+            ),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+    )
+    .unwrap()
+    .deserialize::<serde_json::Value>()
+    .unwrap();
+    assert!(view["status"]
+        .as_str()
+        .unwrap()
+        .contains("Can't open the dashboard window"));
+}
+
+#[test]
+fn platform_tunnel_and_system_remote_session_start_and_stop() {
+    let tun = crate::platform::tunnel();
+    assert!(!tun.is_up());
+    assert_eq!(tun.handshake_age(), None);
+    let _ = tun.down(Path::new("temperance.conf"));
+
+    let identity = serde_json::json!({
+        "v": 1,
+        "host": "127.0.0.1",
+        "port": 51820,
+        "pin": SERVER_KEY,
+        "key": "MC4CAQAwBQYDK2VwBCIEIIQVq2fgkaGT9JPGWFDqS4TnbN1OO9RtlB1qBIMHv2Os",
+        "id": "p1",
+        "name": "Mac",
+        "household": "Test Home"
+    })
+    .to_string();
+    let remote = (crate::app::ParentMode::system().start)(&identity).unwrap();
+    assert!(remote.url().starts_with("http://127.0.0.1:"));
+    remote.stop();
 }

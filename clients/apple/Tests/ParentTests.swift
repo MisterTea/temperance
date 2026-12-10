@@ -89,8 +89,29 @@ private let identity = #"{"v":1,"host":"parkers.ddnsfree.com","port":51820,"pin"
     }
 
     func testOnlyLoopbackPagesStayInTheWebView() {
+        final class FakeAction: WKNavigationAction {
+            private let _request: URLRequest
+            init(_ url: URL?) {
+                _request = url.map { URLRequest(url: $0) } ?? URLRequest(url: URL(string: "about:blank")!)
+                self.hasURL = url != nil
+                super.init()
+            }
+            let hasURL: Bool
+            override var request: URLRequest {
+                if hasURL { return _request }
+                var req = URLRequest(url: URL(string: "about:blank")!)
+                req.url = nil
+                return req
+            }
+        }
         let policy = LoopbackOnly(host: "127.0.0.1")
         XCTAssertEqual(policy.host, "127.0.0.1")
+        let view = WKWebView()
+        var decisions: [WKNavigationActionPolicy] = []
+        policy.webView(view, decidePolicyFor: FakeAction(URL(string: "http://127.0.0.1:8080/dashboard"))) { decisions.append($0) }
+        policy.webView(view, decidePolicyFor: FakeAction(URL(string: "about:blank"))) { decisions.append($0) }
+        policy.webView(view, decidePolicyFor: FakeAction(nil)) { decisions.append($0) }
+        XCTAssertEqual(decisions, [.allow, .allow, .cancel])
     }
 
     func testTheDashboardStopsShowingProgressOnceAPageLoadsOrFails() {
@@ -132,6 +153,10 @@ private let identity = #"{"v":1,"host":"parkers.ddnsfree.com","port":51820,"pin"
         UserDefaults.standard.set("parent", forKey: "mode")
         XCTAssertEqual(RootView(client: client, parent: parent).resolved, .parent)
         render(ParentView(parent: parent, back: {}))
+        parent.status = "Connection timed out"
+        render(ParentView(parent: parent, back: {}))
+        parent.status = ""
+        let _ = DashboardWebView(url: URL(string: "http://127.0.0.1:8080")!).loaded()
         await parent.pair(link: pairingLink, name: "Mac")
         UserDefaults.standard.removeObject(forKey: "mode")
         XCTAssertEqual(RootView(client: client, parent: parent).resolved, .parent)
