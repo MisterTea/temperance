@@ -75,7 +75,7 @@ open class AppUpdater(
             return
         }
         executor.execute {
-            try {
+            val result = try {
                 val now = clock()
                 if (now < prefs().getLong(KEY_RATE_LIMIT_UNTIL, 0L)) {
                     throw IllegalStateException("GitHub rate limit reached. Try again later.")
@@ -99,12 +99,13 @@ open class AppUpdater(
                     }
                     available = candidate
                 }
-                onResult(Result.success(available))
+                Result.success(available)
             } catch (e: Exception) {
-                onResult(Result.failure(e))
+                Result.failure(e)
             } finally {
                 checking.set(false)
             }
+            onResult(result)
         }
     }
 

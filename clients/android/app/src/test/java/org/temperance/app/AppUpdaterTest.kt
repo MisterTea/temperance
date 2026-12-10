@@ -18,11 +18,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -35,6 +37,15 @@ import org.robolectric.shadows.ShadowVpnService
 @RunWith(RobolectricTestRunner::class)
 class AppUpdaterTest {
     private val app = TestApp.current
+
+    @Before
+    @After
+    fun clearUpdaterPrefs() {
+        app.getSharedPreferences("app-updater", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
 
     private class FakeHttpConnection(
         url: String,
